@@ -4,6 +4,7 @@
 
 DROP INDEX IF EXISTS idx_versions_message_latest;
 DROP INDEX IF EXISTS idx_messages_not_deleted;
+DROP INDEX IF EXISTS idx_versions_latest_order;
 
 ANALYZE version_of_messages;
 ANALYZE messages;
@@ -26,45 +27,32 @@ ORDER BY v.created_at DESC,
          m.message_id
 LIMIT 1000;
 
-/*
-  Индексы для оптимизации
-*/
-
-CREATE INDEX IF NOT EXISTS idx_versions_message_latest
-ON version_of_messages (message_id, version_number DESC)
-INCLUDE (content, created_at);
-
-CREATE INDEX IF NOT EXISTS idx_messages_not_deleted
-ON messages (message_id, chat_id)
-WHERE m_status <> 'deleted';
+/* Индекс позволяет обойти версии в порядке итоговой выдачи. */
+CREATE INDEX idx_versions_latest_order
+ON version_of_messages (created_at DESC, message_id)
+INCLUDE (version_number, content);
 
 ANALYZE version_of_messages;
 ANALYZE messages;
 
-
 EXPLAIN (ANALYZE, BUFFERS, COSTS, FORMAT TEXT)
-SELECT message_id,
-       chat_id,
-       content,
-       created_at
-FROM (
-    SELECT DISTINCT ON (m.message_id)
-           m.message_id,
-           m.chat_id,
-           v.content,
-           v.created_at
-    FROM messages AS m
-    JOIN version_of_messages AS v
-      ON v.message_id = m.message_id
-    WHERE m.m_status <> 'deleted'
-      AND v.version_number IS NOT NULL
-    ORDER BY m.message_id,
-             v.version_number DESC
-) AS latest
-ORDER BY created_at DESC,
-         message_id
+SELECT m.message_id,
+       m.chat_id,
+       v.content,
+       v.created_at
+FROM version_of_messages AS v
+JOIN messages AS m
+  ON m.message_id = v.message_id
+WHERE m.m_status <> 'deleted'
+  AND NOT EXISTS (
+      SELECT 1
+      FROM version_of_messages AS newer
+      WHERE newer.message_id = v.message_id
+        AND newer.version_number > v.version_number
+  )
+ORDER BY v.created_at DESC,
+         v.message_id
 LIMIT 1000;
-
 
 /* ================================================================
    ЗАПРОС 2. Доставленные, но непрочитанные сообщения
@@ -73,6 +61,7 @@ LIMIT 1000;
 DROP INDEX IF EXISTS idx_delivery_delivered_pair;
 DROP INDEX IF EXISTS idx_delivery_read_pair;
 DROP INDEX IF EXISTS idx_devices_user_device;
+DROP INDEX IF EXISTS idx_delivery_type_only;
 
 ANALYZE delivery_events;
 ANALYZE devices;
@@ -109,7 +98,7 @@ ORDER BY unread_count DESC;
 CREATE INDEX IF NOT EXISTS idx_delivery_delivered_pair
 ON delivery_events (device_id, message_id)
 INCLUDE (sent_at)
-WHERE d_type = 'delivered';
+WHERE d_type IN ('received_by_server', 'delivered', 'read');
 
 CREATE INDEX IF NOT EXISTS idx_delivery_read_pair
 ON delivery_events (device_id, message_id)
@@ -178,4 +167,4 @@ ANALYZE delivery_events;
 EXPLAIN (ANALYZE, BUFFERS, COSTS, FORMAT TEXT)
 SELECT *
 FROM delivery_events
-WHERE d_type = 'delivered';
+WHERE d_type IN ('received_by_server', 'delivered', 'read');

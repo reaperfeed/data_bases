@@ -5,8 +5,8 @@ WITH message_stats AS (
         COUNT(*) AS message_count,
         COUNT(DISTINCT m.author_id) AS author_count
     FROM messages m
-    WHERE m.sent_at >= TIMESTAMPTZ '2026-08-01 00:00:00+03'
-        AND m.sent_at <  TIMESTAMPTZ '2026-09-01 00:00:00+03'
+    WHERE m.sent_at >= TIMESTAMPTZ '2026-10-01 00:00:00+03'
+        AND m.sent_at <  TIMESTAMPTZ '2026-11-01 00:00:00+03'
     GROUP BY m.chat_id
 ),
 -- Выбираем жалобы, имеющие решения по ним
@@ -28,8 +28,8 @@ complaint_flags AS (
     JOIN objects o ON o.object_id = c.object_id
 		AND o.o_type = 'message'
     JOIN messages m ON m.message_id = c.object_id
-    WHERE c.filed_at >= TIMESTAMPTZ '2026-08-01 00:00:00+03'
-      	AND c.filed_at <  TIMESTAMPTZ '2026-09-01 00:00:00+03'
+    WHERE c.filed_at >= TIMESTAMPTZ '2026-10-01 00:00:00+03'
+        AND c.filed_at <  TIMESTAMPTZ '2026-11-01 00:00:00+03'
 ),
 -- Собираем статистику по жалобам: все и которые имеют решения
 complaint_stats AS (
