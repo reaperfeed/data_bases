@@ -60,55 +60,59 @@ COMMIT;
    ================================================================
 */
 
-/* T1 */
-BEGIN;
+/* Последовательно: выполните T1 целиком, затем T2 и контрольный SELECT.
+   Конкурентно: после очистки выполните в обоих окнах BEGIN и проверку,
+   затем завершите T1 и T2 по очереди. Вставки используют сохранённые проверки. */
 
-SELECT NOT EXISTS (
+/* T1 */
+BEGIN ISOLATION LEVEL READ COMMITTED;
+
+SELECT set_config('lab8.resource_is_free', (NOT EXISTS (
     SELECT 1
     FROM admin_actions
     WHERE object_id = 'a5a0478f-fbd2-4846-8263-821b9d16f121'::uuid
       AND action_type = (SELECT action_type FROM admin_actions ORDER BY executed_at LIMIT 1)
       AND reason = 'LR8_NAIVE'
-) AS resource_is_free;
-
-SELECT pg_sleep(3);
+))::text, true)::boolean AS resource_is_free;
 
 INSERT INTO admin_actions
     (action_id, object_id, user_id, decision_id, executed_at, action_type, reason, duration)
-VALUES
-    ('a2c8d1ea-f04e-48e2-a7f3-9ce8ce794a8f'::uuid,
+SELECT
+    'a2c8d1ea-f04e-48e2-a7f3-9ce8ce794a8f'::uuid,
      'a5a0478f-fbd2-4846-8263-821b9d16f121'::uuid,
      (SELECT user_id FROM admin_actions ORDER BY executed_at LIMIT 1),
      'e62f6466-8104-4aa2-bb74-646025fcf428'::uuid,
      clock_timestamp(),
      (SELECT action_type FROM admin_actions ORDER BY executed_at LIMIT 1),
      'LR8_NAIVE',
-     (SELECT duration FROM admin_actions ORDER BY executed_at LIMIT 1));
+     (SELECT duration FROM admin_actions ORDER BY executed_at LIMIT 1)
+WHERE current_setting('lab8.resource_is_free')::boolean;
 
 COMMIT;
 
 /* T2 */
-BEGIN;
+BEGIN ISOLATION LEVEL READ COMMITTED;
 
-SELECT NOT EXISTS (
+SELECT set_config('lab8.resource_is_free', (NOT EXISTS (
     SELECT 1
     FROM admin_actions
     WHERE object_id = 'a5a0478f-fbd2-4846-8263-821b9d16f121'::uuid
       AND action_type = (SELECT action_type FROM admin_actions ORDER BY executed_at LIMIT 1)
       AND reason = 'LR8_NAIVE'
-) AS resource_is_free;
+))::text, true)::boolean AS resource_is_free;
 
 INSERT INTO admin_actions
     (action_id, object_id, user_id, decision_id, executed_at, action_type, reason, duration)
-VALUES
-    ('87eb621c-649e-44f1-8d62-8ab5c3a82eeb'::uuid,
+SELECT
+    '87eb621c-649e-44f1-8d62-8ab5c3a82eeb'::uuid,
      'a5a0478f-fbd2-4846-8263-821b9d16f121'::uuid,
      (SELECT user_id FROM admin_actions ORDER BY executed_at LIMIT 1),
      'e62f6466-8104-4aa2-bb74-646025fcf428'::uuid,
      clock_timestamp(),
      (SELECT action_type FROM admin_actions ORDER BY executed_at LIMIT 1),
      'LR8_NAIVE',
-     (SELECT duration FROM admin_actions ORDER BY executed_at LIMIT 1));
+     (SELECT duration FROM admin_actions ORDER BY executed_at LIMIT 1)
+WHERE current_setting('lab8.resource_is_free')::boolean;
 
 COMMIT;
 
@@ -119,7 +123,9 @@ WHERE object_id = 'a5a0478f-fbd2-4846-8263-821b9d16f121'::uuid
 GROUP BY object_id, action_type;
 
 BEGIN;
-DELETE FROM admin_actions WHERE reason = 'LR8_NAIVE';
+DELETE FROM admin_actions
+WHERE object_id = 'a5a0478f-fbd2-4846-8263-821b9d16f121'::uuid
+  AND reason = 'LR8_NAIVE';
 COMMIT;
 
 /* Очистка перед следующим вариантом.
@@ -132,7 +138,7 @@ WHERE action_id IN (
     '87eb621c-649e-44f1-8d62-8ab5c3a82eeb'::uuid
 )
 OR (object_id = 'a5a0478f-fbd2-4846-8263-821b9d16f121'::uuid
-    AND reason LIKE 'LR8_%');
+    AND reason IN ('LR8_NAIVE', 'LR8_FOR_UPDATE', 'LR8_NO_KEY_UPDATE'));
 
 COMMIT;
 /* ================================================================
@@ -211,7 +217,7 @@ WHERE action_id IN (
     '87eb621c-649e-44f1-8d62-8ab5c3a82eeb'::uuid
 )
 OR (object_id = 'a5a0478f-fbd2-4846-8263-821b9d16f121'::uuid
-    AND reason LIKE 'LR8_%');
+    AND reason IN ('LR8_NAIVE', 'LR8_FOR_UPDATE', 'LR8_NO_KEY_UPDATE'));
 
 COMMIT;
 /* ================================================================
@@ -292,7 +298,7 @@ WHERE action_id IN (
     '87eb621c-649e-44f1-8d62-8ab5c3a82eeb'::uuid
 )
 OR (object_id = 'a5a0478f-fbd2-4846-8263-821b9d16f121'::uuid
-    AND reason LIKE 'LR8_%');
+    AND reason IN ('LR8_NAIVE', 'LR8_FOR_UPDATE', 'LR8_NO_KEY_UPDATE'));
 
 COMMIT;
 /* ================================================================
